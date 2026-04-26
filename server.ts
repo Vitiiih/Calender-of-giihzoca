@@ -55,6 +55,15 @@ async function startServer() {
     res.json(data);
   });
 
+  app.get("/api/calendar/:id", (req, res) => {
+    const cal = data.calendars[req.params.id];
+    if (cal) {
+      res.json(cal);
+    } else {
+      res.status(404).json({ error: "Calendar not found" });
+    }
+  });
+
   // Socket.io logic
   io.on("connection", (socket) => {
     console.log("User connected:", socket.id);

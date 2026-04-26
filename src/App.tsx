@@ -13,39 +13,10 @@ import {
   Share2
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
-import { 
-  onAuthStateChanged, 
-  signInWithPopup, 
-  signOut, 
-  linkWithPopup,
-  User as FirebaseUser,
-  GoogleAuthProvider,
-  FacebookAuthProvider,
-  signInWithEmailAndPassword,
-  createUserWithEmailAndPassword,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
-  ConfirmationResult,
-  linkWithCredential,
-  EmailAuthProvider,
-  PhoneAuthProvider
-} from "firebase/auth";
-import { 
-  doc, 
-  getDoc, 
-  setDoc, 
-  onSnapshot, 
-  updateDoc,
-  query,
-  collection,
-  where
-} from "./lib/firestoreProxy";
-import { auth, db, googleProvider, facebookProvider } from "./firebase";
 import socket from "./lib/socket";
 import { cn, USER_COLORS } from "./lib/utils";
 import { translations, Language } from "./translations";
 
-// --- New Imports ---
 import { User, CalendarData, WorkDay, Expense, Income, FinanceRecord } from "./types";
 import { LoginScreen } from "./components/LoginScreen";
 import { PendingScreen } from "./components/PendingScreen";
@@ -120,8 +91,6 @@ export default function App() {
   const [currentMonth, setCurrentMonth] = useState(new Date());
   const [selectedDate, setSelectedDate] = useState<Date | null>(null);
   const [isModalOpen, setIsModalOpen] = useState(false);
-  const [firebaseUser, setFirebaseUser] = useState<FirebaseUser | null>(null);
-  const [isAuthLoading, setIsAuthLoading] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
 
@@ -130,12 +99,10 @@ export default function App() {
     setIsLoading(true);
     setInviteError(null);
     try {
-      const inviteDoc = await getDoc(doc(db, "invites", code));
-      if (inviteDoc.exists()) {
-        const inviteData = inviteDoc.data();
-        const calId = inviteData.calendarId;
-        setCalendarId(calId);
-        localStorage.setItem("worksync_calendar_id", calId);
+      const res = await fetch(`/api/calendar/${code}`);
+      if (res.ok) {
+        setCalendarId(code);
+        localStorage.setItem("worksync_calendar_id", code);
         return true;
       } else {
         setInviteError(t('invalid_invite_code'));
@@ -162,249 +129,10 @@ export default function App() {
     }
   }, [handleValidateInvite]);
 
-  // --- Firebase Auth ---
-
-  useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, async (fUser) => {
-      setFirebaseUser(fUser);
-      setIsAuthLoading(false);
-
-      if (fUser) {
-        const userDoc = await getDoc(doc(db, "users", fUser.uid));
-        if (userDoc.exists()) {
-          const userData = userDoc.data() as User;
-          setUser(userData);
-          if (userData.language) {
-            setLanguage(userData.language);
-            localStorage.setItem("worksync_language", userData.language);
-          }
-          localStorage.setItem("worksync_user", JSON.stringify(userData));
-        }
-      }
-    });
-
-    return () => unsubscribe();
-  }, []);
-
-  const getAuthErrorMessage = (error: any, defaultMsg: string) => {
-    if (error?.code === 'auth/operation-not-allowed') {
-      return "Operação não permitida: Você precisa ativar este provedor de login (Google, E-mail, Facebook ou Telefone) lá no Console do Firebase em 'Authentication' > 'Sign-in method'.";
-    }
-    if (error?.code === 'auth/popup-closed-by-user') {
-      return "Login cancelado pelo usuário.";
-    }
-    if (error?.code === 'auth/account-exists-with-different-credential') {
-      return "Erro: Esse e-mail já está sendo usado por outro provedor. Tente fazer login usando o Google ou o E-mail em vez do Facebook.";
-    }
-    if (error?.code === 'auth/popup-blocked') {
-      return "Erro: O pop-up foi bloqueado pelo seu navegador. Por favor, permita pop-ups para este site.";
-    }
-    if (error?.code === 'auth/unauthorized-domain') {
-      return "Erro de domínio: Este site não está autorizado no Firebase. Adicione o link atual nos 'Domínios Autorizados' lá no Firebase Console.";
-    }
-    return `${defaultMsg} Detalhe: ${error?.message || "Erro desconhecido"}`;
-  };
-
-  const handleSocialLogin = async (provider: GoogleAuthProvider | FacebookAuthProvider) => {
-    setIsLoading(true);
-    try {
-      const result = await signInWithPopup(auth, provider);
-      const fUser = result.user;
-      
-      const userDoc = await getDoc(doc(db, "users", fUser.uid));
-      if (!userDoc.exists()) {
-        const newUser: User = {
-          id: fUser.uid,
-          name: fUser.displayName || "Usuário",
-          color: USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)],
-          syncTheme: true,
-          darkMode: false,
-          firebaseUid: fUser.uid
-        };
-        await setDoc(doc(db, "users", fUser.uid), newUser);
-        setUser(newUser);
-      } else {
-        setUser(userDoc.data() as User);
-      }
-    } catch (error: any) {
-      console.error("Login error:", error);
-      alert(getAuthErrorMessage(error, "Erro ao fazer login. Verifique as configurações do Firebase."));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleLinkAccount = async (provider: GoogleAuthProvider | FacebookAuthProvider) => {
-    if (!user) return;
-    try {
-      let fUser = auth.currentUser;
-      if (!fUser) {
-        const result = await signInWithPopup(auth, provider);
-        fUser = result.user;
-      } else {
-        const result = await linkWithPopup(fUser, provider);
-        fUser = result.user;
-      }
-      
-      const updatedUser = { ...user, firebaseUid: fUser.uid };
-      if (!updatedUser.name || updatedUser.name === "U" || updatedUser.name === "Usuário") {
-        updatedUser.name = fUser.displayName || updatedUser.name;
-      }
-      setUser(updatedUser);
-      await setDoc(doc(db, "users", fUser.uid), updatedUser);
-      localStorage.setItem("worksync_user", JSON.stringify(updatedUser));
-      return true;
-    } catch (error: any) {
-      console.error("Linking error:", error);
-      alert(getAuthErrorMessage(error, "Erro ao conectar à nuvem."));
-      return false;
-    }
-  };
-
-  const handleLinkEmail = async (email: string, pass: string) => {
-    if (!user) return false;
-    try {
-      let fUser = auth.currentUser;
-      if (!fUser) {
-        const result = await createUserWithEmailAndPassword(auth, email, pass).catch(async (e) => {
-          if (e.code === 'auth/email-already-in-use') {
-            return await signInWithEmailAndPassword(auth, email, pass);
-          }
-          throw e;
-        });
-        fUser = result.user;
-      } else {
-        const credential = EmailAuthProvider.credential(email, pass);
-        const result = await linkWithCredential(fUser, credential);
-        fUser = result.user;
-      }
-
-      const updatedUser = { ...user, firebaseUid: fUser.uid };
-      setUser(updatedUser);
-      await setDoc(doc(db, "users", fUser.uid), updatedUser);
-      localStorage.setItem("worksync_user", JSON.stringify(updatedUser));
-      return true;
-    } catch (error: any) {
-      console.error("Email linking error:", error);
-      alert(getAuthErrorMessage(error, "Erro ao conectar E-mail."));
-      return false;
-    }
-  };
-
-  const handleLinkPhone = async (phoneNumber: string, appVerifier: RecaptchaVerifier) => {
-    try {
-      const confirmationResult = await signInWithPhoneNumber(auth, phoneNumber, appVerifier);
-      return confirmationResult;
-    } catch (error: any) {
-      console.error("Phone linking error:", error);
-      alert(getAuthErrorMessage(error, "Erro ao enviar SMS para o telefone."));
-      return null;
-    }
-  };
-
-  const handleVerifyLinkCode = async (confirmationResult: ConfirmationResult, code: string) => {
-    if (!user) return false;
-    try {
-      const result = await confirmationResult.confirm(code);
-      let fUser = result.user;
-
-      if (auth.currentUser && auth.currentUser.uid !== fUser.uid) {
-        const credential = PhoneAuthProvider.credential(confirmationResult.verificationId, code);
-        const linkResult = await linkWithCredential(auth.currentUser, credential);
-        fUser = linkResult.user;
-      }
-      
-      const updatedUser = { ...user, firebaseUid: fUser.uid };
-      setUser(updatedUser);
-      await setDoc(doc(db, "users", fUser.uid), updatedUser);
-      localStorage.setItem("worksync_user", JSON.stringify(updatedUser));
-      return true;
-    } catch (error: any) {
-      console.error("Code verification error:", error);
-      alert(getAuthErrorMessage(error, "Código de verificação falhou."));
-      return false;
-    }
-  };
-
   const handleLogout = useCallback(() => {
     setUser(null);
     localStorage.removeItem("worksync_user");
   }, []);
-
-  const handleEmailLogin = async (email: string, pass: string, isSignUp: boolean) => {
-    setIsLoading(true);
-    try {
-      let result;
-      if (isSignUp) {
-        result = await createUserWithEmailAndPassword(auth, email, pass);
-      } else {
-        result = await signInWithEmailAndPassword(auth, email, pass);
-      }
-      const fUser = result.user;
-      const userDoc = await getDoc(doc(db, "users", fUser.uid));
-      if (!userDoc.exists()) {
-        const newUser: User = {
-          id: fUser.uid,
-          name: email.split('@')[0],
-          color: USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)],
-          syncTheme: true,
-          darkMode: false,
-          firebaseUid: fUser.uid
-        };
-        await setDoc(doc(db, "users", fUser.uid), newUser);
-        setUser(newUser);
-      } else {
-        setUser(userDoc.data() as User);
-      }
-    } catch (error: any) {
-      console.error("Email login error:", error);
-      alert(getAuthErrorMessage(error, "Erro de autenticação por e-mail."));
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handlePhoneLogin = async (phoneNumber: string, appVerifier: RecaptchaVerifier) => {
-    setIsLoading(true);
-    try {
-      const confirmationResult = await signInWithPhoneNumber(auth, phoneNumber, appVerifier);
-      return confirmationResult;
-    } catch (error: any) {
-      console.error("Phone login error:", error);
-      alert(getAuthErrorMessage(error, "Erro no login por telefone."));
-      return null;
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleVerifyCode = async (confirmationResult: ConfirmationResult, code: string) => {
-    setIsLoading(true);
-    try {
-      const result = await confirmationResult.confirm(code);
-      const fUser = result.user;
-      const userDoc = await getDoc(doc(db, "users", fUser.uid));
-      if (!userDoc.exists()) {
-        const newUser: User = {
-          id: fUser.uid,
-          name: "Usuário",
-          color: USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)],
-          syncTheme: true,
-          darkMode: false,
-          firebaseUid: fUser.uid
-        };
-        await setDoc(doc(db, "users", fUser.uid), newUser);
-        setUser(newUser);
-      } else {
-        setUser(userDoc.data() as User);
-      }
-    } catch (error: any) {
-      console.error("Code verification error:", error);
-      alert(getAuthErrorMessage(error, "Falha ao validar o código."));
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
   const handleTabChange = (newTab: "calendar" | "finance" | "share" | "goals" | "settings") => {
     const allTabs: ("calendar" | "finance" | "goals" | "share" | "settings")[] = ["calendar", "finance", "goals", "share", "settings"];
@@ -433,163 +161,99 @@ export default function App() {
     }
   }, [isDarkMode]);
 
-  // --- Data Sync ---
+  // --- Data Sync via WebSockets ---
 
   useEffect(() => {
     if (!calendarId) return;
 
-    // Listen to calendar metadata
-    const unsubMeta = onSnapshot(doc(db, "calendars", calendarId), (doc) => {
-      if (doc.exists()) {
-        const data = doc.data();
-        setCalendarData(prev => ({
-          ...prev,
-          id: doc.id,
-          name: data.name || "Calendário",
-          ownerId: data.ownerId,
-          users: data.users || [],
-          pendingUsers: data.pendingUsers || [],
-          templates: data.templates || []
-        }));
+    socket.emit("join-calendar", calendarId);
+
+    const fetchInitialData = async () => {
+      try {
+        const res = await fetch(`/api/calendar/${calendarId}`);
+        if (res.ok) {
+          const data = await res.json();
+          setCalendarData(data);
+        }
+      } catch (err) {
+        console.error("Error fetching calendar data:", err);
       }
-    });
+    };
+    
+    fetchInitialData();
 
-    // Listen to work days for current year/month range (Simplified for now to all, but restricted in next step if needed)
-    // Actually, to fully satisfy " lazy load", we should filter by currentMonth.
-    const start = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).toISOString();
-    const end = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0, 23, 59, 59).toISOString();
-
-    const qWork = query(collection(db, "calendars", calendarId, "workDays"), where("date", ">=", start), where("date", "<=", end));
-    const unsubWork = onSnapshot(qWork, (snapshot) => {
-      const works = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as WorkDay));
-      setCalendarData(prev => ({ ...prev, workDays: works }));
-    });
-
-    const qExp = query(collection(db, "calendars", calendarId, "expenses"), where("date", ">=", start), where("date", "<=", end));
-    const unsubExp = onSnapshot(qExp, (snapshot) => {
-      const exps = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Expense));
-      setCalendarData(prev => ({ ...prev, expenses: exps }));
-    });
-
-    const qInc = query(collection(db, "calendars", calendarId, "incomes"), where("date", ">=", start), where("date", "<=", end));
-    const unsubInc = onSnapshot(qInc, (snapshot) => {
-      const incs = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as Income));
-      setCalendarData(prev => ({ ...prev, incomes: incs }));
-    });
-
-    const qRegs = query(collection(db, "calendars", calendarId, "registrosFinanceiros"), where("data", ">=", start), where("data", "<=", end));
-    const unsubRegs = onSnapshot(qRegs, (snapshot) => {
-      const regs = snapshot.docs.map(d => ({ id: d.id, ...d.data() } as FinanceRecord));
-      setCalendarData(prev => ({ ...prev, registrosFinanceiros: regs }));
+    socket.on("calendar-updated", (data: CalendarData) => {
+      setCalendarData(data);
     });
 
     return () => {
-      unsubMeta();
-      unsubWork();
-      unsubExp();
-      unsubInc();
-      unsubRegs();
-    }
-  }, [calendarId, currentMonth]);
+      socket.off("calendar-updated");
+    };
+  }, [calendarId]);
 
   const updateCalendar = useCallback(async (newData: CalendarData) => {
     setCalendarData(newData);
-    const { workDays, expenses, incomes, registrosFinanceiros, ...meta } = newData;
-    if (calendarId) {
-      try {
-        await setDoc(doc(db, "calendars", calendarId), meta, { merge: true });
-      } catch (error) {
-        console.error("Error updating meta:", error);
-      }
-    }
+    socket.emit("update-calendar", { calendarId, calendarData: newData });
   }, [calendarId]);
 
   const onAddFinanceRecord = useCallback(async (record: any, type: string) => {
     if (!calendarId) return;
     
+    let updatedData = { ...calendarData };
+    
     // Check if it's the new FinanceRecord type
     if ("tipo" in record && "valor" in record) {
-      setCalendarData(prev => ({
-        ...prev,
-        registrosFinanceiros: [...(prev.registrosFinanceiros || []), record as FinanceRecord]
-      }));
-      try {
-        await setDoc(doc(db, "calendars", calendarId, "registrosFinanceiros", record.id), record);
-      } catch (error) {
-        console.error("Error saving finance record:", error);
-      }
-      return;
-    }
-
-    // Legacy fallback just in case
-    setCalendarData(prev => {
+      updatedData = {
+        ...updatedData,
+        registrosFinanceiros: [...(updatedData.registrosFinanceiros || []), record as FinanceRecord]
+      };
+    } else {
+      // Legacy fallback just in case
       if (type === "expense") {
-        return { ...prev, expenses: [...(prev.expenses || []), record as Expense] };
+        updatedData = { ...updatedData, expenses: [...(updatedData.expenses || []), record as Expense] };
       } else {
-        return { ...prev, incomes: [...(prev.incomes || []), record as Income] };
+        updatedData = { ...updatedData, incomes: [...(updatedData.incomes || []), record as Income] };
       }
-    });
-
-    try {
-      if (type === "expense") {
-        await setDoc(doc(db, "calendars", calendarId, "expenses", record.id), record);
-      } else {
-        await setDoc(doc(db, "calendars", calendarId, "incomes", record.id), record);
-      }
-    } catch (error) {
-      console.error("Error saving finance record:", error);
     }
-  }, [calendarId]);
+    updateCalendar(updatedData);
+  }, [calendarId, calendarData, updateCalendar]);
 
   const onSaveDay = useCallback(async (workDays: any[], expenses: any[], incomes: any[] = []) => {
     if (!calendarId) return;
 
-    // Optimistic local update
-    setCalendarData(prev => {
-      const newWorkDays = [...(prev.workDays || [])];
-      const newExpenses = [...(prev.expenses || [])];
-      const newIncomes = [...(prev.incomes || [])];
+    let updatedData = { ...calendarData };
+    
+    const newWorkDays = [...(updatedData.workDays || [])];
+    const newExpenses = [...(updatedData.expenses || [])];
+    const newIncomes = [...(updatedData.incomes || [])];
 
-      workDays.forEach(wd => {
-        const idx = newWorkDays.findIndex(w => w.id === wd.id);
-        if (idx >= 0) newWorkDays[idx] = wd;
-        else newWorkDays.push(wd);
-      });
-
-      expenses.forEach(exp => {
-        const idx = newExpenses.findIndex(e => e.id === exp.id);
-        if (idx >= 0) newExpenses[idx] = exp;
-        else newExpenses.push(exp);
-      });
-
-      incomes.forEach(inc => {
-        const idx = newIncomes.findIndex(i => i.id === inc.id);
-        if (idx >= 0) newIncomes[idx] = inc;
-        else newIncomes.push(inc);
-      });
-
-      return {
-        ...prev,
-        workDays: newWorkDays,
-        expenses: newExpenses,
-        incomes: newIncomes
-      };
+    workDays.forEach(wd => {
+      const idx = newWorkDays.findIndex(w => w.id === wd.id);
+      if (idx >= 0) newWorkDays[idx] = wd;
+      else newWorkDays.push(wd);
     });
 
-    try {
-      for (const wd of workDays) {
-        await setDoc(doc(db, "calendars", calendarId, "workDays", wd.id), wd);
-      }
-      for (const exp of expenses) {
-        await setDoc(doc(db, "calendars", calendarId, "expenses", exp.id), exp);
-      }
-      for (const inc of incomes) {
-        await setDoc(doc(db, "calendars", calendarId, "incomes", inc.id), inc);
-      }
-    } catch (error) {
-      console.error("Error saving day data:", error);
-    }
-  }, [calendarId]);
+    expenses.forEach(exp => {
+      const idx = newExpenses.findIndex(e => e.id === exp.id);
+      if (idx >= 0) newExpenses[idx] = exp;
+      else newExpenses.push(exp);
+    });
+
+    incomes.forEach(inc => {
+      const idx = newIncomes.findIndex(i => i.id === inc.id);
+      if (idx >= 0) newIncomes[idx] = inc;
+      else newIncomes.push(inc);
+    });
+
+    updatedData = {
+      ...updatedData,
+      workDays: newWorkDays,
+      expenses: newExpenses,
+      incomes: newIncomes
+    };
+    
+    updateCalendar(updatedData);
+  }, [calendarId, calendarData, updateCalendar]);
 
   const handleLogin = useCallback((name: string, color: string) => {
     const newUser: User = { 
@@ -617,14 +281,6 @@ export default function App() {
     const updatedUser = { ...user, ...updates };
     setUser(updatedUser);
     localStorage.setItem("worksync_user", JSON.stringify(updatedUser));
-
-    if (auth.currentUser) {
-      try {
-        await updateDoc(doc(db, "users", auth.currentUser.uid), updates);
-      } catch (error) {
-        console.error("Error updating user in Firestore:", error);
-      }
-    }
 
     if (updates.color || updates.name) {
       const updatedUsers = (calendarData.users || []).map(u => 
@@ -674,10 +330,6 @@ export default function App() {
     return (
       <LoginScreen 
         onLogin={handleLogin} 
-        onSocialLogin={handleSocialLogin}
-        onEmailLogin={handleEmailLogin}
-        onPhoneLogin={handlePhoneLogin}
-        onVerifyCode={handleVerifyCode}
         onValidateInvite={handleValidateInvite}
         isLoading={isLoading}
         inviteError={inviteError}
@@ -843,14 +495,9 @@ export default function App() {
                 user={user}
                 onUpdateUser={handleUpdateUser}
                 onLogout={handleLogout}
-                onLinkAccount={handleLinkAccount}
-                onLinkEmail={handleLinkEmail}
-                onLinkPhone={handleLinkPhone}
-                onVerifyLinkCode={handleVerifyLinkCode}
                 isDarkMode={isDarkMode}
                 calendarId={calendarId}
                 calendarUsers={calendarData.users || []}
-                firebaseUser={firebaseUser}
                 language={language}
                 onUpdateLanguage={(lang) => {
                   setLanguage(lang);

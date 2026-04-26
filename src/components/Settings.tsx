@@ -24,23 +24,15 @@ import {
 import { motion, AnimatePresence } from "motion/react";
 import { User } from "../types";
 import { Language } from "../translations";
-import { auth, googleProvider, facebookProvider, db } from "../firebase";
-import { RecaptchaVerifier } from "firebase/auth";
-import { setDoc, doc, collection, query, where, onSnapshot, deleteDoc, getDocs } from "../lib/firestoreProxy";
 import { cn, USER_COLORS } from "../lib/utils";
 
 interface SettingsProps {
   user: User;
   onUpdateUser: (u: Partial<User>) => void;
   onLogout: () => void;
-  onLinkAccount: (provider: any) => void;
-  onLinkEmail: (email: string, pass: string) => Promise<boolean>;
-  onLinkPhone: (phone: string, verifier: any) => Promise<any>;
-  onVerifyLinkCode: (result: any, code: string) => Promise<boolean>;
   isDarkMode: boolean;
   calendarId: string;
   calendarUsers: any[];
-  firebaseUser: any;
   language: Language;
   onUpdateLanguage: (lang: Language) => void;
   t: (key: string) => string;
@@ -50,14 +42,9 @@ export const Settings = ({
   user, 
   onUpdateUser, 
   onLogout, 
-  onLinkAccount,
-  onLinkEmail,
-  onLinkPhone,
-  onVerifyLinkCode,
   isDarkMode, 
   calendarId,
   calendarUsers,
-  firebaseUser,
   language,
   onUpdateLanguage,
   t
@@ -65,58 +52,19 @@ export const Settings = ({
   const [activeSubTab, setActiveSubTab] = useState<"profile" | "app" | "invites">("profile");
   const [name, setName] = useState(user.name);
   const [selectedColor, setSelectedColor] = useState(user.color);
-  const [linkMode, setLinkMode] = useState<"initial" | "email" | "phone" | "verify">("initial");
-  const [linkEmail, setLinkEmail] = useState("");
-  const [linkPassword, setLinkPassword] = useState("");
-  const [linkPhone, setLinkPhone] = useState("");
-  const [linkCode, setLinkCode] = useState("");
-  const [confirmationResult, setConfirmationResult] = useState<any>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [invites, setInvites] = useState<any[]>([]);
+  const [isLangExpanded, setIsLangExpanded] = useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
 
-  useEffect(() => {
-    if (activeSubTab === "invites" && calendarId) {
-      const q = query(collection(db, "invites"), where("calendarId", "==", calendarId));
-      const unsubscribe = onSnapshot(q, (snapshot) => {
-        const docs = snapshot.docs.map(d => ({ id: d.id, ...d.data() }));
-        setInvites(docs);
-      });
-      return () => unsubscribe();
-    }
-  }, [activeSubTab, calendarId]);
-
-  const generateInvite = async () => {
-    const code = Math.random().toString(36).substring(2, 8).toUpperCase();
-    setIsLoading(true);
-    try {
-      await setDoc(doc(db, "invites", code), {
-        code,
-        calendarId,
-        createdBy: user.id,
-        createdAt: new Date().toISOString()
-      });
-    } catch (error) {
-      console.error("Error generating invite:", error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const deleteInvite = async (code: string) => {
-    try {
-      await deleteDoc(doc(db, "invites", code));
-    } catch (error) {
-      console.error("Error deleting invite:", error);
-    }
-  };
-
-  const copyInviteLink = (code: string) => {
-    const link = `${window.location.origin}${window.location.pathname}?invite=${code}`;
+  const copyInviteLink = () => {
+    const link = `${window.location.origin}${window.location.pathname}?invite=${calendarId}`;
     navigator.clipboard.writeText(link);
     alert(t('invite_link_copied'));
   };
-  const [isLangExpanded, setIsLangExpanded] = useState(false);
-  const [hasUnsavedChanges, setHasUnsavedChanges] = useState(false);
+
+  const copyDirectCode = () => {
+    navigator.clipboard.writeText(calendarId);
+    alert('Código copiado!');
+  };
 
   const takenColors = useMemo(() => 
     calendarUsers.filter(u => u.id !== user.id).map(u => u.color), 
@@ -140,56 +88,11 @@ export const Settings = ({
     // Visual feedback usually via some toast, but here we can just rely on the UI updating
   };
 
-  const handleSocialLink = async (provider: any) => {
-    setIsLoading(true);
-    await onLinkAccount(provider);
-    setIsLoading(false);
-  };
-
   const handleClearData = () => {
     if (window.confirm(t('confirm_clear_data'))) {
       localStorage.clear();
       window.location.reload();
     }
-  };
-
-  const handlePhoneLink = async () => {
-    if (!linkPhone) return;
-    setIsLoading(true);
-    try {
-      const verifier = new RecaptchaVerifier(auth, 'recaptcha-container-link', {
-        size: 'invisible'
-      });
-      const result = await onLinkPhone(linkPhone, verifier);
-      if (result) {
-        setConfirmationResult(result);
-        setLinkMode("verify");
-      }
-    } catch (error) {
-      console.error(error);
-    } finally {
-      setIsLoading(false);
-    }
-  };
-
-  const handleVerifyCode = async () => {
-    if (!linkCode || !confirmationResult) return;
-    setIsLoading(true);
-    const success = await onVerifyLinkCode(confirmationResult, linkCode);
-    if (success) {
-      setLinkMode("initial");
-    }
-    setIsLoading(false);
-  };
-
-  const handleEmailLink = async () => {
-    if (!linkEmail || !linkPassword) return;
-    setIsLoading(true);
-    const success = await onLinkEmail(linkEmail, linkPassword);
-    if (success) {
-      setLinkMode("initial");
-    }
-    setIsLoading(false);
   };
 
   const handleExport = () => {
@@ -401,220 +304,20 @@ export const Settings = ({
               )}>{t('account_sync')}</h3>
               <div>
                 <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                  {firebaseUser ? t('cloud_data') : t('local_data')}
+                  {t('local_data')}
                 </p>
               </div>
             </div>
           </div>
-
-          {!firebaseUser ? (
-            <div className="space-y-4 pt-2">
-               <div className={cn(
-                "p-4 rounded-xl border border-dashed text-center space-y-2",
-                isDarkMode ? "bg-white/5 border-white/10" : "bg-slate-50 border-slate-200"
-              )}>
-                <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider leading-relaxed">
-                  {t('link_account_msg')}
-                </p>
-              </div>
-
-               <AnimatePresence mode="wait">
-                {linkMode === "initial" ? (
-                  <motion.div 
-                    key="initial"
-                    initial={{ opacity: 0, y: 10 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -10 }}
-                    className="space-y-3"
-                  >
-                    <div className="grid grid-cols-2 gap-2">
-                      <button 
-                        onClick={() => handleSocialLink(googleProvider)}
-                        disabled={isLoading}
-                        className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-all text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-50"
-                      >
-                         {isLoading ? <span className="animate-pulse w-4 h-4 rounded-full bg-white/50" /> : (
-                         <svg className="w-4 h-4" viewBox="0 0 24 24">
-                          <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                          <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                          <path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l3.66-2.84z"/>
-                          <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                        </svg>
-                        )}
-                        Google
-                      </button>
-                      <button 
-                        onClick={() => handleSocialLink(facebookProvider)}
-                        disabled={isLoading}
-                        className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-[#1877F2] hover:bg-[#1877F2]/90 transition-all text-[10px] font-black uppercase tracking-widest text-white disabled:opacity-50"
-                      >
-                        {isLoading ? <span className="animate-pulse w-4 h-4 rounded-full bg-white/50" /> : (
-                        <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24"><path d="M24 12.073c0-6.627-5.373-12-12-12s-12 5.373-12 12c0 5.99 4.388 10.954 10.125 11.854v-8.385H7.078v-3.47h3.047V9.43c0-3.007 1.792-4.669 4.533-4.669 1.312 0 2.686.235 2.686.235v2.953H15.83c-1.491 0-1.956.925-1.956 1.874v2.25h3.328l-.532 3.47h-2.796v8.385C19.612 23.027 24 18.062 24 12.073z"/></svg>
-                        )}
-                        Facebook
-                      </button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                       <button 
-                        onClick={() => setLinkMode("email")}
-                        className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-all text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white"
-                      >
-                        <Mail size={16} />
-                        E-mail
-                      </button>
-                      <button 
-                        onClick={() => setLinkMode("phone")}
-                        className="flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 transition-all text-[10px] font-black uppercase tracking-widest text-slate-400 hover:text-white"
-                      >
-                        <Smartphone size={16} />
-                        Telefone
-                      </button>
-                    </div>
-                  </motion.div>
-                ) : linkMode === "email" ? (
-                  <motion.div 
-                    key="email"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-3"
-                  >
-                     <div className="flex items-center gap-2 mb-2">
-                        <button onClick={() => setLinkMode("initial")} className="p-1 text-slate-400 hover:text-white">
-                          <ChevronLeft size={16} />
-                        </button>
-                        <span className="text-[10px] font-black text-slate-200 uppercase tracking-widest">{t('link_email')}</span>
-                      </div>
-                      <div className="space-y-2">
-                        <div className="relative">
-                          <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                          <input 
-                            type="email" 
-                            placeholder={t('email_placeholder')}
-                            value={linkEmail}
-                            onChange={e => setLinkEmail(e.target.value)}
-                            className="w-full pl-10 pr-4 py-3 bg-black border border-white/10 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-white/5"
-                          />
-                        </div>
-                        <div className="relative">
-                          <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                          <input 
-                            type="password" 
-                            placeholder={t('password_placeholder')}
-                            value={linkPassword}
-                            onChange={e => setLinkPassword(e.target.value)}
-                            className="w-full pl-10 pr-4 py-3 bg-black border border-white/10 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-white/5"
-                          />
-                        </div>
-                        <button 
-                          onClick={handleEmailLink}
-                          disabled={isLoading || !linkEmail || !linkPassword}
-                          className="w-full py-3 bg-white text-black font-black rounded-xl text-[10px] uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                        >
-                          {isLoading ? t('linking') : t('confirm_link')}
-                        </button>
-                      </div>
-                  </motion.div>
-                ) : linkMode === "phone" ? (
-                  <motion.div 
-                    key="phone"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-3"
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <button onClick={() => setLinkMode("initial")} className="p-1 text-slate-400 hover:text-white">
-                        <ChevronLeft size={16} />
-                      </button>
-                      <span className="text-[10px] font-black text-slate-200 uppercase tracking-widest">{t('phone')}</span>
-                    </div>
-                    <div className="space-y-2">
-                       <div className="relative">
-                          <Smartphone className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                          <input 
-                            type="tel" 
-                            placeholder="+55 11 99999-9999"
-                            value={linkPhone}
-                            onChange={e => setLinkPhone(e.target.value)}
-                            className="w-full pl-10 pr-4 py-3 bg-black border border-white/10 rounded-xl text-xs font-bold text-white focus:outline-none focus:ring-2 focus:ring-white/5"
-                          />
-                        </div>
-                        <div id="recaptcha-container-link"></div>
-                        <button 
-                          onClick={handlePhoneLink}
-                          disabled={isLoading || !linkPhone}
-                          className="w-full py-3 bg-white text-black font-black rounded-xl text-[10px] uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                        >
-                          {isLoading ? "Enviando..." : "Enviar Código SMS"}
-                        </button>
-                    </div>
-                  </motion.div>
-                ) : (
-                  <motion.div 
-                    key="verify"
-                    initial={{ opacity: 0, x: 20 }}
-                    animate={{ opacity: 1, x: 0 }}
-                    exit={{ opacity: 0, x: -20 }}
-                    className="space-y-3"
-                  >
-                    <div className="flex items-center gap-2 mb-2">
-                      <button onClick={() => setLinkMode("phone")} className="p-1 text-slate-400 hover:text-white">
-                        <ChevronLeft size={16} />
-                      </button>
-                      <span className="text-[10px] font-black text-slate-200 uppercase tracking-widest">{t('verify_code')}</span>
-                    </div>
-                    <div className="space-y-2">
-                      <input 
-                        type="text" 
-                        placeholder={t('verify_code')}
-                        value={linkCode}
-                        onChange={e => setLinkCode(e.target.value)}
-                        className="w-full px-4 py-3 bg-black border border-white/10 rounded-xl text-sm font-black text-white focus:outline-none text-center tracking-[0.5em]"
-                      />
-                      <button 
-                        onClick={handleVerifyCode}
-                        disabled={isLoading || !linkCode}
-                        className="w-full py-3 bg-white text-black font-black rounded-xl text-[10px] uppercase tracking-widest transition-all active:scale-95 disabled:opacity-50"
-                      >
-                        {isLoading ? t('linking') : t('confirm_link')}
-                      </button>
-                    </div>
-                  </motion.div>
-                )}
-               </AnimatePresence>
-            </div>
-          ) : (
-             <div className="space-y-3 pt-2">
-                <div className={cn(
-                  "flex items-center justify-between p-4 rounded-xl border transition-all",
-                  isDarkMode ? "bg-emerald-500/5 border-emerald-500/20" : "bg-emerald-50 border-emerald-100"
-                )}>
-                  <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-xl bg-emerald-500/20 flex items-center justify-center text-emerald-500 shadow-sm">
-                      <Check size={20} />
-                    </div>
-                    <div>
-                      <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">{t('completed')}</p>
-                      <p className={cn(
-                        "text-xs font-bold truncate max-w-[150px]",
-                        isDarkMode ? "text-slate-300" : "text-slate-700"
-                      )}>
-                        {user.name} ({firebaseUser.email || firebaseUser.phoneNumber || "Conectado via Redes"})
-                      </p>
-                    </div>
-                  </div>
-                </div>
-                
-                <button 
-                  onClick={onLogout}
-                  className="w-full py-4 rounded-xl border border-red-500/20 text-red-500 text-[10px] font-black uppercase tracking-widest hover:bg-red-500/5 transition-all flex items-center justify-center gap-2"
-                >
-                  <LogOut size={16} />
-                  {t('logout')}
-                </button>
-              </div>
-          )}
+          <div className="space-y-3 pt-2">
+            <button 
+              onClick={onLogout}
+              className="w-full py-4 rounded-xl border border-red-500/20 text-red-500 text-[10px] font-black uppercase tracking-widest hover:bg-red-500/5 transition-all flex items-center justify-center gap-2"
+            >
+              <LogOut size={16} />
+              {t('logout')}
+            </button>
+          </div>
         </div>
       </motion.div>
     )}
@@ -651,67 +354,48 @@ export const Settings = ({
                         isDarkMode ? "text-slate-200" : "text-slate-900"
                       )}>{t('invitations')}</h3>
                       <p className="tech-label tracking-widest opacity-40">
-                        {calendarId.substring(0, 12)}...
+                        Compartilhar Calendário
                       </p>
                     </div>
                   </div>
-
-                  <button 
-                    onClick={generateInvite}
-                    disabled={isLoading}
-                    className="w-10 h-10 rounded-xl bg-blue-500 text-white flex items-center justify-center shadow-lg active:scale-90 transition-all disabled:opacity-50"
-                  >
-                    {isLoading ? (
-                      <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
-                    ) : (
-                      <Plus size={20} strokeWidth={3} />
-                    )}
-                  </button>
                 </div>
 
                 <div className="space-y-4 relative z-10">
-                  {invites.length === 0 ? (
-                    <div className={cn(
-                      "p-8 rounded-3xl border border-dashed text-center space-y-3",
-                      isDarkMode ? "bg-white/[0.02] border-white/10" : "bg-slate-50 border-slate-200"
-                    )}>
-                      <p className="text-sm font-medium opacity-40 italic">{t('no_pending')}</p>
+                  <div className={cn(
+                    "p-6 rounded-2xl border transition-all duration-300 flex flex-col sm:flex-row items-center gap-4 justify-between group",
+                    isDarkMode ? "bg-white/5 border-white/10 hover:border-white/20" : "bg-slate-50 border-slate-200 hover:border-slate-300"
+                  )}>
+                    <div className="flex-1 min-w-0 flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-500 flex items-center justify-center shrink-0">
+                        <Share2 size={16} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className={cn("font-bold text-sm truncate", isDarkMode ? "text-slate-200" : "text-slate-800")}>{calendarId}</p>
+                        <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">Código Do Calendário</p>
+                      </div>
                     </div>
-                  ) : (
-                    invites.map((invite) => (
-                      <div 
-                        key={invite.id}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <button 
+                        onClick={copyDirectCode}
                         className={cn(
-                          "p-5 rounded-3xl border flex items-center justify-between transition-all duration-300 group hover:scale-[1.01]",
-                          isDarkMode ? "bg-white/[0.03] border-white/5 hover:bg-white/5" : "bg-slate-50/50 border-slate-200/60 shadow-soft hover:bg-slate-100"
+                          "w-10 h-10 rounded-xl flex items-center justify-center transition-all",
+                          isDarkMode ? "bg-white/10 hover:bg-white/20 text-white" : "bg-slate-200 hover:bg-slate-300 text-slate-700"
+                        )}
+                        title="Copiar Código"
+                      >
+                        <Copy size={16} />
+                      </button>
+                      <button 
+                        onClick={copyInviteLink}
+                        className={cn(
+                          "px-4 h-10 rounded-xl flex items-center gap-2 text-xs font-black uppercase tracking-widest transition-all",
+                          "bg-amber-500 text-black hover:bg-amber-400 hover:scale-105 active:scale-95"
                         )}
                       >
-                        <div>
-                          <p className={cn("text-lg font-mono font-black tracking-widest uppercase", isDarkMode ? "text-slate-200" : "text-slate-900")}>
-                            {invite.code}
-                          </p>
-                          <p className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-                            {new Date(invite.createdAt).toLocaleDateString()}
-                          </p>
-                        </div>
-                        <div className="flex items-center gap-2">
-                          <button 
-                            onClick={() => copyInviteLink(invite.code)}
-                            className="p-3 rounded-xl bg-blue-500/10 text-blue-500 hover:bg-blue-500 hover:text-white transition-all active:scale-90"
-                            title={t('copy_invite_link')}
-                          >
-                            <Copy size={16} />
-                          </button>
-                          <button 
-                            onClick={() => deleteInvite(invite.code)}
-                            className="p-3 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500 hover:text-white transition-all active:scale-90"
-                          >
-                            <X size={16} />
-                          </button>
-                        </div>
-                      </div>
-                    ))
-                  )}
+                        Copiar Link
+                      </button>
+                    </div>
+                  </div>
                 </div>
               </div>
             </motion.div>

@@ -2,25 +2,15 @@ import * as React from "react";
 import { useState, useMemo, memo } from "react";
 import { 
   Calendar as CalendarIcon, 
-  X, 
-  Mail, 
-  Smartphone, 
-  Lock, 
-  ChevronRight, 
   ChevronLeft,
-  Share2
+  Share2,
+  User
 } from "lucide-react";
 import { motion } from "motion/react";
-import { RecaptchaVerifier } from "firebase/auth";
-import { auth, googleProvider, facebookProvider } from "../firebase";
 import { cn, USER_COLORS } from "../lib/utils";
 
 interface LoginScreenProps {
   onLogin: (name: string, color: string) => void;
-  onSocialLogin: (provider: any) => void;
-  onEmailLogin: (email: string, pass: string, isSignUp: boolean) => void;
-  onPhoneLogin: (phone: string, verifier: any) => Promise<any>;
-  onVerifyCode: (result: any, code: string) => void;
   onValidateInvite?: (code: string) => Promise<boolean>;
   isLoading?: boolean;
   inviteError?: string | null;
@@ -30,10 +20,6 @@ interface LoginScreenProps {
 
 export const LoginScreen = memo(({ 
   onLogin, 
-  onSocialLogin, 
-  onEmailLogin,
-  onPhoneLogin,
-  onVerifyCode,
   onValidateInvite,
   isLoading = false,
   inviteError = null,
@@ -42,28 +28,10 @@ export const LoginScreen = memo(({
 }: LoginScreenProps) => {
   const [name, setName] = useState("");
   const [color, setColor] = useState("");
-  const [authMode, setAuthMode] = useState<"initial" | "email" | "phone" | "verify" | "invite">("initial");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [isSignUp, setIsSignUp] = useState(false);
-  const [phone, setPhone] = useState("");
-  const [code, setCode] = useState("");
-  const [confirmationResult, setConfirmationResult] = useState<any>(null);
+  const [authMode, setAuthMode] = useState<"initial" | "invite">("initial");
   const [inviteCodeInput, setInviteCodeInput] = useState("");
 
   const takenColors = useMemo(() => calendarUsers.map(u => u.color), [calendarUsers]);
-
-  const handlePhoneSubmit = async () => {
-    if (!phone) return;
-    const verifier = new RecaptchaVerifier(auth, 'recaptcha-container', {
-      size: 'invisible'
-    });
-    const result = await onPhoneLogin(phone, verifier);
-    if (result) {
-      setConfirmationResult(result);
-      setAuthMode("verify");
-    }
-  };
 
   const handleInviteSubmit = async () => {
     if (!inviteCodeInput || !onValidateInvite) return;
@@ -73,9 +41,20 @@ export const LoginScreen = memo(({
     }
   };
 
+  const handleEnterClick = () => {
+    if (!name) return;
+    let selectedColor = color;
+    if (!selectedColor) {
+      const availableColors = USER_COLORS.filter(c => !takenColors.includes(c));
+      selectedColor = availableColors.length > 0 
+        ? availableColors[Math.floor(Math.random() * availableColors.length)]
+        : USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)];
+    }
+    onLogin(name, selectedColor);
+  };
+
   return (
     <div className="min-h-[100dvh] bg-black flex flex-col items-center p-4 sm:p-8 overflow-y-auto">
-      <div id="recaptcha-container"></div>
       <motion.div 
         initial={{ opacity: 0, scale: 0.9 }}
         animate={{ opacity: 1, scale: 1 }}
@@ -91,34 +70,58 @@ export const LoginScreen = memo(({
         
         <div className="space-y-6">
           {authMode === "initial" ? (
-            <>
-              <div className="space-y-3">
-                <button 
-                  onClick={() => onSocialLogin(googleProvider)}
-                  disabled={isLoading}
-                  className="w-full bg-white hover:bg-white/90 text-black font-bold py-4 rounded-2xl border transition-all flex items-center justify-center gap-3 disabled:opacity-50"
-                >
-                  {isLoading ? <span className="animate-pulse w-5 h-5 rounded-full" /> : (
-                  <svg className="w-5 h-5" viewBox="0 0 24 24">
-                    <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/>
-                    <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/>
-                    <path fill="#FBBC05" d="M5.84 14.1c-.22-.66-.35-1.36-.35-2.1s.13-1.44.35-2.1V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l3.66-2.84z"/>
-                    <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"/>
-                  </svg>
-                  )}
-                  {t('login_google')}
-                </button>
-                <div className="pt-2">
-                  <button 
-                    onClick={() => setAuthMode("invite")}
-                    className="w-full bg-white/5 hover:bg-white/10 text-white font-bold py-4 rounded-2xl border border-white/10 transition-all flex items-center justify-center gap-2"
-                  >
-                    <Share2 size={16} className="text-amber-400" />
-                    {t('enter_with_invite_code')}
-                  </button>
-                </div>
+            <div className="space-y-4">
+              <div className="relative">
+                <input 
+                  type="text" 
+                  placeholder={t('name_placeholder') || "Seu nome"}
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
+                  className="w-full pl-12 pr-5 py-4 bg-black border border-white/10 rounded-2xl focus:outline-none focus:border-blue-500 text-white font-medium transition-all focus:ring-4 ring-blue-500/10 placeholder:text-slate-600"
+                />
+                <User className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-500" size={20} />
               </div>
-            </>
+
+              <div className="flex justify-center gap-2 flex-wrap pb-2">
+                {USER_COLORS.map(c => {
+                  const isTaken = takenColors.includes(c);
+                  return (
+                    <button
+                      key={c}
+                      onClick={() => !isTaken && setColor(c)}
+                      disabled={isTaken}
+                      className={cn(
+                        "w-8 h-8 rounded-full transition-all border-2",
+                        color === c ? "scale-110 border-white" : "border-transparent hover:scale-110",
+                        isTaken && "opacity-20 cursor-not-allowed hidden"
+                      )}
+                      style={{ backgroundColor: c }}
+                      aria-label={`Select color ${c}`}
+                      type="button"
+                    />
+                  );
+                })}
+              </div>
+
+              <button 
+                onClick={handleEnterClick}
+                disabled={!name || isLoading}
+                className="w-full bg-blue-500 text-white font-black py-4 rounded-2xl shadow-xl active:scale-95 transition-all disabled:opacity-50 disabled:bg-slate-800 disabled:text-slate-500 flex items-center justify-center gap-2"
+              >
+                {isLoading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : null}
+                {t('enter')}
+              </button>
+
+              <div className="pt-2">
+                <button 
+                  onClick={() => setAuthMode("invite")}
+                  className="w-full bg-white/5 hover:bg-white/10 text-white font-bold py-4 rounded-2xl border border-white/10 transition-all flex items-center justify-center gap-2"
+                >
+                  <Share2 size={16} className="text-amber-400" />
+                  {t('enter_with_invite_code')}
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="space-y-4">
               <div className="flex items-center gap-2 mb-2">
