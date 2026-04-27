@@ -451,7 +451,7 @@ export const CalendarView = memo(({
       </motion.div>
       
       {/* Calendar Members Overlay */}
-      <div className="flex flex-wrap items-center gap-2 px-2">
+      <div className="flex flex-wrap items-center gap-2 px-2 pb-10">
         <Users size={14} className="text-slate-400 mr-2" />
         {(calendarData.users || []).map(u => (
           <div 
@@ -466,54 +466,6 @@ export const CalendarView = memo(({
             {u.id === user.id && <span className="opacity-40">({t('me')})</span>}
           </div>
         ))}
-      </div>
-
-      {/* Vertical Continuation: Upcoming / Recent Activity */}
-      <div className="mt-8 space-y-4 pb-10">
-        <div className="flex items-center justify-between">
-          <h3 className="tech-label uppercase tracking-widest opacity-60">Próximos Eventos</h3>
-          <span className="text-[10px] uppercase font-black text-blue-500 cursor-pointer hover:opacity-80 transition-opacity">Ver Todos</span>
-        </div>
-        
-        <div className="space-y-3">
-          {[1, 2, 3].map((_, idx) => (
-            <div 
-              key={idx}
-              className={cn(
-                "p-4 rounded-[24px] border flex items-center justify-between gap-4 transition-all duration-300",
-                isDarkMode ? "bg-white/[0.02] border-white/[0.04]" : "bg-white border-slate-200/50 shadow-soft"
-              )}
-            >
-              <div className="flex items-center gap-4">
-                <div className={cn(
-                  "w-12 h-12 rounded-2xl flex flex-col items-center justify-center border",
-                  isDarkMode ? "bg-blue-500/10 border-blue-500/20 text-blue-400" : "bg-blue-50 border-blue-200 text-blue-600"
-                )}>
-                  <span className="text-[10px] font-black uppercase tracking-wider mb-0.5 opacity-60">
-                    {format(new Date(currentMonth.getFullYear(), currentMonth.getMonth(), new Date().getDate() + idx + 1), "MMM", { locale: currentLocale })}
-                  </span>
-                  <span className="text-sm font-display font-black leading-none">
-                    {new Date().getDate() + idx + 1}
-                  </span>
-                </div>
-                <div>
-                  <h4 className={cn("text-xs sm:text-sm font-display font-black mb-1", isDarkMode ? "text-slate-200" : "text-slate-800")}>
-                    {idx === 0 ? "Plantão Diurno" : idx === 1 ? "Reunião de Equipe" : "Fechamento de Caixa"}
-                  </h4>
-                  <p className="text-[10px] uppercase tracking-widest font-tech opacity-40">
-                    {idx === 0 ? "08:00 - 18:00" : idx === 1 ? "14:00 - 15:30" : "18:00 - 19:00"}
-                  </p>
-                </div>
-              </div>
-              <div className={cn(
-                "w-8 h-8 rounded-full flex items-center justify-center border",
-                isDarkMode ? "bg-white/5 border-white/10" : "bg-slate-50 border-slate-200"
-              )}>
-                <div className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-              </div>
-            </div>
-          ))}
-        </div>
       </div>
     </div>
   );

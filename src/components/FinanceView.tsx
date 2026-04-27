@@ -6,7 +6,10 @@ import {
   endOfMonth, 
   isSameMonth, 
   parseISO,
-  isSameYear
+  isSameYear,
+  isSameDay,
+  startOfDay,
+  endOfDay
 } from "date-fns";
 import { 
   Plus, 
@@ -19,7 +22,8 @@ import {
   X,
   Wallet,
   Check,
-  Download
+  Download,
+  Calendar
 } from "lucide-react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "motion/react";
@@ -49,12 +53,20 @@ export const FinanceView = memo(({
 }: FinanceViewProps) => {
   const [searchTerm, setSearchTerm] = useState("");
   const [activeCategory, setActiveCategory] = useState("all");
+  const [isFiltersExpanded, setIsFiltersExpanded] = useState(false);
+  
+  // State for date filters
+  const [dateFilterType, setDateFilterType] = useState<"month" | "day" | "custom">("month");
+  const [dateFilterDay, setDateFilterDay] = useState(() => format(new Date(), "yyyy-MM-dd"));
+  const [dateFilterStart, setDateFilterStart] = useState(() => format(startOfMonth(new Date()), "yyyy-MM-dd"));
+  const [dateFilterEnd, setDateFilterEnd] = useState(() => format(endOfMonth(new Date()), "yyyy-MM-dd"));
   
   // State for adding new transactions directly from finance view
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
   const [transactionType, setTransactionType] = useState<"expense" | "income">("expense");
   const [newItemName, setNewItemName] = useState("");
   const [newItemValue, setNewItemValue] = useState("");
+  const [newItemDate, setNewItemDate] = useState(() => new Date().toISOString().substring(0, 10));
   const [newItemCategory, setNewItemCategory] = useState("food");
   const [showFeedback, setShowFeedback] = useState(false);
   const [formError, setFormError] = useState("");
@@ -99,6 +111,27 @@ export const FinanceView = memo(({
     });
   }, [allTransactions, currentMonth]);
 
+  const periodTransactions = useMemo(() => {
+    return allTransactions.filter(r => {
+      const d = parseISO(r.data);
+      if (dateFilterType === "month") {
+        return isSameMonth(d, currentMonth) && isSameYear(d, currentMonth);
+      } else if (dateFilterType === "day") {
+        try {
+          const filterDay = parseISO(dateFilterDay);
+          return isSameDay(d, filterDay);
+        } catch { return true; }
+      } else if (dateFilterType === "custom") {
+        try {
+          const start = startOfDay(parseISO(dateFilterStart));
+          const end = endOfDay(parseISO(dateFilterEnd));
+          return d.getTime() >= start.getTime() && d.getTime() <= end.getTime();
+        } catch { return true; }
+      }
+      return true;
+    });
+  }, [allTransactions, currentMonth, dateFilterType, dateFilterDay, dateFilterStart, dateFilterEnd]);
+
   const stats = useMemo(() => {
     const now = new Date();
     // Use end of today as the boundary for "realized" vs "future"
@@ -109,7 +142,23 @@ export const FinanceView = memo(({
 
     (calendarData.workDays || []).forEach(wd => {
       const d = parseISO(wd.date);
-      if (isSameMonth(d, currentMonth) && isSameYear(d, currentMonth)) {
+      let inPeriod = false;
+      if (dateFilterType === "month") {
+        inPeriod = isSameMonth(d, currentMonth) && isSameYear(d, currentMonth);
+      } else if (dateFilterType === "day") {
+        try {
+          const filterDay = parseISO(dateFilterDay);
+          inPeriod = isSameDay(d, filterDay);
+        } catch {}
+      } else if (dateFilterType === "custom") {
+        try {
+           const start = startOfDay(parseISO(dateFilterStart));
+           const end = endOfDay(parseISO(dateFilterEnd));
+           inPeriod = d.getTime() >= start.getTime() && d.getTime() <= end.getTime();
+        } catch {}
+      }
+
+      if (inPeriod) {
         if (d <= endOfToday) {
           realizedWork += (wd.value || 0);
         } else {
@@ -122,7 +171,7 @@ export const FinanceView = memo(({
     let futureExtra = 0;
     let totalExpenses = 0;
 
-    monthTransactions.forEach(r => {
+    periodTransactions.forEach(r => {
       if (r.tipo === "gasto") {
         totalExpenses += r.valor;
       } else {
@@ -147,7 +196,7 @@ export const FinanceView = memo(({
       futureGross,
       estimatedTotal
     };
-  }, [calendarData.workDays, monthTransactions, currentMonth]);
+  }, [calendarData.workDays, periodTransactions, currentMonth, dateFilterType, dateFilterDay, dateFilterStart, dateFilterEnd]);
 
   const filteredTransactions = monthTransactions.filter(r => {
     const matchesSearch = r.descricao.toLowerCase().includes(searchTerm.toLowerCase());
@@ -180,9 +229,15 @@ export const FinanceView = memo(({
     
     setFormError("");
 
-    let recordDate = new Date();
-    if (!isSameMonth(currentMonth, recordDate) || !isSameYear(currentMonth, recordDate)) {
-      recordDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1, 12, 0, 0);
+    let recordDate;
+    if (newItemDate) {
+      recordDate = parseISO(newItemDate);
+      if (isNaN(recordDate.getTime())) recordDate = new Date();
+    } else {
+      recordDate = new Date();
+      if (!isSameMonth(currentMonth, recordDate) || !isSameYear(currentMonth, recordDate)) {
+        recordDate = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1, 12, 0, 0);
+      }
     }
 
     const newRecord: FinanceRecord = {
@@ -200,6 +255,7 @@ export const FinanceView = memo(({
 
     setNewItemName("");
     setNewItemValue("");
+    setNewItemDate(new Date().toISOString().substring(0, 10));
     setNewItemCategory(transactionType === "expense" ? "food" : "salary");
     setIsAddModalOpen(false);
     
@@ -218,7 +274,7 @@ export const FinanceView = memo(({
       )}>
         <div className="absolute inset-0 opacity-[0.03] pointer-events-none" style={{ backgroundImage: 'radial-gradient(circle, currentColor 1px, transparent 1px)', backgroundSize: '16px 16px' }} />
 
-        <div className="flex justify-between items-start mb-5 sm:mb-6 relative z-10">
+        <div className="flex justify-between items-start mb-5 sm:mb-6 relative z-30">
           <div className="space-y-0.5 sm:space-y-1">
             <h3 className="tech-label tracking-[0.25em]">LÍQUIDO ATUAL</h3>
             <p className={cn(
@@ -228,11 +284,45 @@ export const FinanceView = memo(({
               {formatCurrency(stats.currentNet)}
             </p>
           </div>
-          <div className={cn(
-            "w-10 h-10 sm:w-12 sm:h-12 rounded-2xl flex items-center justify-center transition-transform duration-200 hover:rotate-12",
-            isDarkMode ? "bg-white/[0.05] text-slate-400" : "bg-slate-50 text-slate-600 shadow-soft"
-          )}>
-            <Wallet size={20} strokeWidth={2.5} className="sm:w-6 sm:h-6" />
+          <div className="flex flex-col items-end gap-2">
+            <div className={cn(
+              "flex p-1 rounded-xl sm:rounded-2xl border transition-all",
+              isDarkMode ? "bg-white/[0.02] border-white/[0.05]" : "bg-slate-100/50 border-slate-200"
+            )}>
+              <button onClick={() => setDateFilterType("day")} className={cn("px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-tech uppercase font-bold transition-all", dateFilterType === "day" ? (isDarkMode ? "bg-white text-black shadow-sm" : "bg-white text-slate-800 shadow-sm") : "text-slate-500 opacity-70 hover:opacity-100")}>Dia</button>
+              <button onClick={() => setDateFilterType("month")} className={cn("px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-tech uppercase font-bold transition-all", dateFilterType === "month" ? (isDarkMode ? "bg-white text-black shadow-sm" : "bg-white text-slate-800 shadow-sm") : "text-slate-500 opacity-70 hover:opacity-100")}>Mês</button>
+              <button onClick={() => setDateFilterType("custom")} className={cn("px-3 sm:px-4 py-1.5 sm:py-2 rounded-lg sm:rounded-xl text-[10px] sm:text-xs font-tech uppercase font-bold transition-all hidden sm:block", dateFilterType === "custom" ? (isDarkMode ? "bg-white text-black shadow-sm" : "bg-white text-slate-800 shadow-sm") : "text-slate-500 opacity-70 hover:opacity-100")}>Personalizado</button>
+              <button onClick={() => setDateFilterType("custom")} className={cn("px-3 py-1.5 rounded-lg text-[10px] font-tech uppercase font-bold transition-all sm:hidden", dateFilterType === "custom" ? (isDarkMode ? "bg-white text-black shadow-sm" : "bg-white text-slate-800 shadow-sm") : "text-slate-500 opacity-70 hover:opacity-100")}>Pers.</button>
+            </div>
+            
+            {dateFilterType === "day" && (
+               <div className="animate-in fade-in slide-in-from-top-2">
+                 <input 
+                   type="date"
+                   value={dateFilterDay}
+                   onChange={(e) => setDateFilterDay(e.target.value)}
+                   className={cn("bg-transparent border rounded-xl px-2 py-1.5 sm:px-3 sm:py-2 text-[10px] sm:text-xs font-tech w-[130px] sm:w-[150px] text-right", isDarkMode ? "border-white/10 text-white" : "border-slate-200 text-slate-900 bg-white")}
+                 />
+               </div>
+            )}
+            
+            {dateFilterType === "custom" && (
+               <div className="flex gap-1.5 sm:gap-2 animate-in fade-in slide-in-from-top-2">
+                 <input 
+                   type="date"
+                   value={dateFilterStart}
+                   onChange={(e) => setDateFilterStart(e.target.value)}
+                   className={cn("bg-transparent border rounded-xl px-2 py-1.5 sm:px-3 sm:py-2 text-[10px] sm:text-xs font-tech w-[110px] sm:w-[130px]", isDarkMode ? "border-white/10 text-white" : "border-slate-200 text-slate-900 bg-white")}
+                 />
+                 <span className="text-slate-400 self-center text-[10px] font-tech">-</span>
+                 <input 
+                   type="date"
+                   value={dateFilterEnd}
+                   onChange={(e) => setDateFilterEnd(e.target.value)}
+                   className={cn("bg-transparent border rounded-xl px-2 py-1.5 sm:px-3 sm:py-2 text-[10px] sm:text-xs font-tech w-[110px] sm:w-[130px]", isDarkMode ? "border-white/10 text-white" : "border-slate-200 text-slate-900 bg-white")}
+                 />
+               </div>
+            )}
           </div>
         </div>
 
@@ -334,33 +424,73 @@ export const FinanceView = memo(({
            >Receitas</button>
         </div>
 
-        <div className="flex gap-3 relative z-10 overflow-x-auto pb-6 pt-2 no-scrollbar px-1">
-          <button 
-            onClick={() => setActiveCategory("all")}
-            className={cn(
-              "shrink-0 px-6 py-3 rounded-2xl text-[10px] sm:text-[11px] font-tech font-bold uppercase tracking-[0.2em] transition-all whitespace-nowrap border",
-              activeCategory === "all" 
-                ? (isDarkMode ? "bg-white text-black border-white shadow-[0_10px_30px_rgba(255,255,255,0.1)]" : "bg-slate-900 text-white border-slate-900 shadow-[0_10px_30px_rgba(0,0,0,0.1)]") 
-                : (isDarkMode ? "bg-white/[0.03] text-slate-400 border-white/[0.05] hover:bg-white/[0.08]" : "bg-white text-slate-500 border-slate-200/60 shadow-soft hover:bg-slate-50")
-            )}
-          >
-            Todos
-          </button>
-          {(transactionType === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES).map(cat => (
-            <button 
-              key={cat.id}
-              onClick={() => setActiveCategory(cat.id)}
+        <div className="pb-6 pt-2">
+          <div className="relative z-50">
+            <button
+              onClick={() => setIsFiltersExpanded(!isFiltersExpanded)}
               className={cn(
-                "shrink-0 px-6 py-3 rounded-2xl text-[10px] sm:text-[11px] font-tech font-bold uppercase tracking-[0.2em] transition-all whitespace-nowrap border flex items-center gap-2.5",
-                activeCategory === cat.id 
-                  ? (isDarkMode ? "bg-white text-black border-white shadow-[0_10px_30px_rgba(255,255,255,0.1)]" : "bg-slate-900 text-white border-slate-900 shadow-[0_10px_30px_rgba(0,0,0,0.1)]") 
-                  : (isDarkMode ? "bg-white/[0.03] text-slate-400 border-white/[0.05] hover:bg-white/[0.08]" : "bg-white text-slate-500 border-slate-200/60 shadow-soft hover:bg-slate-50")
+                "flex items-center justify-between w-full px-5 py-3.5 sm:py-4 rounded-xl sm:rounded-2xl border transition-all",
+                isDarkMode ? "bg-white/[0.03] text-slate-300 border-white/[0.05] hover:bg-white/[0.05]" : "bg-white text-slate-600 border-slate-200 shadow-sm hover:bg-slate-50"
               )}
             >
-              <cat.icon strokeWidth={3} style={{ color: activeCategory === cat.id ? undefined : cat.color }} className="w-4 h-4" />
-              {cat.name}
+              <div className="flex items-center gap-3">
+                <Filter size={18} className="opacity-70" />
+                <span className="text-xs sm:text-sm font-black uppercase tracking-widest">
+                  Filtros {activeCategory !== "all" && <span className="ml-2 px-2 py-0.5 rounded-full bg-blue-500 text-white text-[10px]">Ativo</span>}
+                </span>
+              </div>
+              <motion.div
+                animate={{ rotate: isFiltersExpanded ? 180 : 0 }}
+                transition={{ type: "spring", stiffness: 300, damping: 20 }}
+              >
+                <ChevronDown size={18} className="opacity-50" />
+              </motion.div>
             </button>
-          ))}
+
+            <AnimatePresence>
+              {isFiltersExpanded && (
+                <motion.div
+                  initial={{ opacity: 0, y: -10, scale: 0.95 }}
+                  animate={{ opacity: 1, y: 0, scale: 1 }}
+                  exit={{ opacity: 0, y: -10, scale: 0.95 }}
+                  transition={{ duration: 0.2 }}
+                  className="absolute left-0 right-0 top-full mt-2 z-50"
+                >
+                  <div className={cn(
+                    "p-3 rounded-xl sm:rounded-2xl border flex flex-col gap-1 shadow-2xl backdrop-blur-xl max-h-[300px] overflow-y-auto no-scrollbar",
+                    isDarkMode ? "bg-slate-900/95 border-white/[0.05]" : "bg-white/95 border-slate-200"
+                  )}>
+                    <button 
+                      onClick={() => { setActiveCategory("all"); setIsFiltersExpanded(false); }}
+                      className={cn(
+                        "flex items-center px-4 py-3 rounded-xl text-xs font-tech font-bold uppercase tracking-[0.1em] transition-all border",
+                        activeCategory === "all" 
+                          ? (isDarkMode ? "bg-white text-black border-white shadow-[0_4px_15px_rgba(255,255,255,0.1)]" : "bg-slate-900 text-white border-slate-900 shadow-[0_4px_15px_rgba(0,0,0,0.1)]") 
+                          : (isDarkMode ? "bg-transparent text-slate-400 border-transparent hover:bg-white/[0.05]" : "bg-transparent text-slate-500 border-transparent hover:bg-slate-50")
+                      )}
+                    >
+                      Todos
+                    </button>
+                    {(transactionType === "expense" ? EXPENSE_CATEGORIES : INCOME_CATEGORIES).map(cat => (
+                      <button 
+                        key={cat.id}
+                        onClick={() => { setActiveCategory(cat.id); setIsFiltersExpanded(false); }}
+                        className={cn(
+                          "flex items-center gap-3 px-4 py-3 rounded-xl text-xs font-tech font-bold uppercase tracking-[0.1em] transition-all border",
+                          activeCategory === cat.id 
+                            ? (isDarkMode ? "bg-white text-black border-white shadow-[0_4px_15px_rgba(255,255,255,0.1)]" : "bg-slate-900 text-white border-slate-900 shadow-[0_4px_15px_rgba(0,0,0,0.1)]") 
+                            : (isDarkMode ? "bg-transparent text-slate-400 border-transparent hover:bg-white/[0.05]" : "bg-transparent text-slate-500 border-transparent hover:bg-slate-50")
+                        )}
+                      >
+                        <cat.icon strokeWidth={3} style={{ color: activeCategory === cat.id ? undefined : cat.color }} className="w-4 h-4" />
+                        {cat.name}
+                      </button>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </div>
         </div>
 
             <div className="space-y-4">
@@ -559,27 +689,42 @@ export const FinanceView = memo(({
                   />
                 </div>
                 
-                <div className="w-full box-border">
-                  <label className="block text-[11px] uppercase font-black text-slate-500 mb-2.5 ml-1">Valor (R$)</label>
-                  <input 
-                    type="text" 
-                    inputMode="numeric"
-                    value={newItemValue}
-                    onChange={(e) => {
-                      const digits = e.target.value.replace(/\D/g, "");
-                      if (!digits) {
-                        setNewItemValue("");
-                      } else {
-                        const numericValue = parseInt(digits, 10) / 100;
-                        setNewItemValue(new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numericValue));
-                      }
-                    }}
-                    placeholder="R$ 0,00"
-                    className={cn(
-                      "w-full px-4 sm:px-5 py-3.5 sm:py-4 rounded-2xl border transition-all outline-none box-border text-[14px] sm:text-[15px] font-medium",
-                      isDarkMode ? "bg-black border-white/10 text-white focus:border-white/20 placeholder:text-slate-700" : "bg-slate-50 border-slate-200 text-slate-900 shadow-inner focus:border-blue-500/50 focus:bg-white"
-                    )}
-                  />
+                <div className="flex gap-4">
+                  <div className="w-1/2 box-border">
+                    <label className="block text-[11px] uppercase font-black text-slate-500 mb-2.5 ml-1">Valor (R$)</label>
+                    <input 
+                      type="text" 
+                      inputMode="numeric"
+                      value={newItemValue}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, "");
+                        if (!digits) {
+                          setNewItemValue("");
+                        } else {
+                          const numericValue = parseInt(digits, 10) / 100;
+                          setNewItemValue(new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(numericValue));
+                        }
+                      }}
+                      placeholder="R$ 0,00"
+                      className={cn(
+                        "w-full px-4 sm:px-5 py-3.5 sm:py-4 rounded-2xl border transition-all outline-none box-border text-[14px] sm:text-[15px] font-medium",
+                        isDarkMode ? "bg-black border-white/10 text-white focus:border-white/20 placeholder:text-slate-700" : "bg-slate-50 border-slate-200 text-slate-900 shadow-inner focus:border-blue-500/50 focus:bg-white"
+                      )}
+                    />
+                  </div>
+                  
+                  <div className="w-1/2 box-border">
+                    <label className="block text-[11px] uppercase font-black text-slate-500 mb-2.5 ml-1">Data</label>
+                    <input 
+                      type="date" 
+                      value={newItemDate}
+                      onChange={(e) => setNewItemDate(e.target.value)}
+                      className={cn(
+                        "w-full px-4 sm:px-5 py-3.5 sm:py-4 rounded-2xl border transition-all outline-none box-border text-[14px] sm:text-[15px] font-medium",
+                        isDarkMode ? "bg-black border-white/10 text-white focus:border-white/20 placeholder:text-slate-700 [color-scheme:dark]" : "bg-slate-50 border-slate-200 text-slate-900 shadow-inner focus:border-blue-500/50 focus:bg-white"
+                      )}
+                    />
+                  </div>
                 </div>
 
                 <div className="w-full box-border">

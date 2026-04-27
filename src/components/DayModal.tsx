@@ -964,7 +964,7 @@ export const DayModal = memo(({
                           style={{ "--tw-ring-color": '#10b981' } as any}
                         />
                       </div>
-                      <div className="grid grid-cols-5 gap-2">
+                      <div className="grid grid-cols-6 gap-2">
                         {INCOME_CATEGORIES.map(cat => {
                           const Icon = cat.icon;
                           return (

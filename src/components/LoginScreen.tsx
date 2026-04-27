@@ -42,7 +42,7 @@ export const LoginScreen = memo(({
   };
 
   const handleEnterClick = () => {
-    if (!name) return;
+    let finalName = name.trim() || t('visitor_name') || "Visitante";
     let selectedColor = color;
     if (!selectedColor) {
       const availableColors = USER_COLORS.filter(c => !takenColors.includes(c));
@@ -50,7 +50,7 @@ export const LoginScreen = memo(({
         ? availableColors[Math.floor(Math.random() * availableColors.length)]
         : USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)];
     }
-    onLogin(name, selectedColor);
+    onLogin(finalName, selectedColor);
   };
 
   return (
@@ -105,7 +105,7 @@ export const LoginScreen = memo(({
 
               <button 
                 onClick={handleEnterClick}
-                disabled={!name || isLoading}
+                disabled={isLoading}
                 className="w-full bg-blue-500 text-white font-black py-4 rounded-2xl shadow-xl active:scale-95 transition-all disabled:opacity-50 disabled:bg-slate-800 disabled:text-slate-500 flex items-center justify-center gap-2"
               >
                 {isLoading ? <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" /> : null}
@@ -115,10 +115,20 @@ export const LoginScreen = memo(({
               <div className="pt-2">
                 <button 
                   onClick={() => setAuthMode("invite")}
-                  className="w-full bg-white/5 hover:bg-white/10 text-white font-bold py-4 rounded-2xl border border-white/10 transition-all flex items-center justify-center gap-2"
+                  className="w-full bg-white/5 hover:bg-white/10 text-white font-bold py-4 rounded-2xl border border-white/10 transition-all flex items-center justify-center gap-2 mb-2"
                 >
                   <Share2 size={16} className="text-amber-400" />
                   {t('enter_with_invite_code')}
+                </button>
+                <button 
+                  onClick={() => {
+                    let selectedColor = USER_COLORS[Math.floor(Math.random() * USER_COLORS.length)];
+                    onLogin("Visitante", selectedColor);
+                  }}
+                  disabled={isLoading}
+                  className="w-full bg-transparent hover:bg-white/5 text-slate-400 font-bold py-3 rounded-2xl transition-all flex items-center justify-center text-sm"
+                >
+                  Pular (Entrar sem Nome)
                 </button>
               </div>
             </div>

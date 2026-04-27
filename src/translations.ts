@@ -174,6 +174,7 @@ export const translations = {
     expenses_mode: "Modo Gastos",
     net_balance: "Saldo Líquido",
     meta_financeira: "Metas",
+    visitor_name: "Visitante",
   },
   en: {
     app_description: "Organize your work and finances",
@@ -350,6 +351,7 @@ export const translations = {
     expenses_mode: "Expense Mode",
     net_balance: "Net Balance",
     meta_financeira: "Goals",
+    visitor_name: "Visitor",
   },
   es: {
     app_description: "Organiza tu trabajo y finanzas",
@@ -511,6 +513,7 @@ export const translations = {
     erase_mode_on: "Modo de borrado activo. Haga clic en um día para eliminar os registros.",
     net_balance: "Saldo Neto",
     meta_financeira: "Metas",
+    visitor_name: "Visitante",
   },
   fr: {
     app_description: "Organisez votre travail et vos finances",
